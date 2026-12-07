@@ -1,3 +1,5 @@
+from navverse.quat_compat import lab_quat_to_xyzw, lab_quat_from_xyzw
+
 from pathlib import Path
 import re
 from isaaclab.envs import ManagerBasedRLEnv
@@ -857,20 +859,20 @@ class VLNEnvWrapper:
     def get_body_pose(self):
         pose_state = self._pose_state_w()
         pos_robot = pose_state[0, 0:3].cpu().numpy().astype(np.float32)
-        quat_robot = pose_state[0, 3:7].cpu().numpy().astype(np.float32) # wxyz
-        quat_robot = np.concatenate([quat_robot[1:],quat_robot[:1]])
+        quat_robot = pose_state[0, 3:7].cpu().numpy().astype(np.float32) # Isaac Lab native quaternion
+        quat_robot = lab_quat_to_xyzw(quat_robot)
         return pos_robot, quat_robot
 
     def get_cam_pose(self):
         manager_env = self.manager_env
         pose_state = self._pose_state_w()
         pos_robot = pose_state[0, 0:3].cpu().numpy().astype(np.float32)
-        quat_robot = pose_state[0, 3:7].cpu().numpy().astype(np.float32) # wxyz
-        quat_robot = R.from_quat(np.concatenate([quat_robot[1:],quat_robot[:1]]))
+        quat_robot = pose_state[0, 3:7].cpu().numpy().astype(np.float32) # Isaac Lab native quaternion
+        quat_robot = R.from_quat(lab_quat_to_xyzw(quat_robot))
         # transform from robot to camera
         pos_cam_body = manager_env.scene["pov_camera"].cfg.offset.pos
-        quat_cam_body = manager_env.scene["pov_camera"].cfg.offset.rot # wxyz
-        quat_cam_body = R.from_quat(np.concatenate([quat_cam_body[1:],quat_cam_body[:1]]))
+        quat_cam_body = manager_env.scene["pov_camera"].cfg.offset.rot # Isaac Lab native quaternion
+        quat_cam_body = R.from_quat(lab_quat_to_xyzw(quat_cam_body))
         # camera pose in world frame
         pos_cam_world = pos_robot + quat_robot.as_matrix() @ pos_cam_body
         quat_cam_world = quat_robot * quat_cam_body
@@ -1758,7 +1760,7 @@ class VLNEnvWrapper:
         robot = self.scene["robot"]
         root_state = robot.data.root_state_w.clone()
         root_state[:, 0:3] = torch.tensor(pose[:3], device=robot.device, dtype=root_state.dtype)
-        root_state[:, 3:7] = torch.tensor([pose[6], pose[3], pose[4], pose[5]], device=robot.device, dtype=root_state.dtype)
+        root_state[:, 3:7] = torch.tensor(lab_quat_from_xyzw(pose[3:7]), device=robot.device, dtype=root_state.dtype)
         root_state[:, 7:] = 0.0
         if hasattr(robot, "write_root_pose_to_sim"):
             robot.write_root_pose_to_sim(root_state[:, :7])

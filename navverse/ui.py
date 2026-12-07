@@ -1,3 +1,5 @@
+from navverse.quat_compat import lab_quat_to_xyzw, lab_quat_from_xyzw
+
 import asyncio
 from pathlib import Path
 import random
@@ -773,7 +775,7 @@ class TaskGeneratorUI(BaseUI):
     def _astar_ui_robot_tilt_ok(self, robot):
         try:
             quat_wxyz = robot.data.root_quat_w[0].detach().cpu().numpy().astype(float)
-            roll, pitch, _ = R.from_quat([quat_wxyz[1], quat_wxyz[2], quat_wxyz[3], quat_wxyz[0]]).as_euler("xyz")
+            roll, pitch, _ = R.from_quat(lab_quat_to_xyzw(quat_wxyz)).as_euler("xyz")
         except Exception:
             return True
         astar_config = self.vln_sim._astar_config()
@@ -843,7 +845,7 @@ class TaskGeneratorUI(BaseUI):
         else:
             yaw = 0.0
         quat_xyzw = R.from_euler("z", yaw).as_quat()
-        quat_wxyz = [quat_xyzw[3], quat_xyzw[0], quat_xyzw[1], quat_xyzw[2]]
+        quat_wxyz = lab_quat_from_xyzw(quat_xyzw)
         robot = self.manager_env.scene["robot"]
         with torch.inference_mode():
             root_state = robot.data.default_root_state.clone()

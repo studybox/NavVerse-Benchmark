@@ -1,3 +1,5 @@
+from navverse.quat_compat import lab_quat_to_xyzw, lab_quat_from_wxyz
+
 import torch
 import numpy as np
 import cv2
@@ -1933,7 +1935,7 @@ class VLNSim:
                 prim_path=prim_path,
                 perspective=False,
                 pos=camera_pos.tolist(),
-                quat_opengl=[1, 0, 0, 0],
+                quat_opengl=lab_quat_from_wxyz((1, 0, 0, 0)),
                 horizontal_aperture=window_m * 10.0,
                 clipping_range_min=clipping_range_min,
                 clipping_range_max=clipping_range_max,
@@ -2464,7 +2466,7 @@ class VLNSim:
             sensor_cfg = self.manager_env.scene[camera_name].cfg
             pos = sensor_cfg.offset.pos
             quat = sensor_cfg.offset.rot
-            quat_xyzw = [*quat[1:], *quat[:1]]
+            quat_xyzw = lab_quat_to_xyzw(quat)
             return [*pos, *quat_xyzw]
 
         def extract_xyz(pose):

@@ -1,3 +1,7 @@
+from navverse.quat_compat import lab_quat_to_xyzw
+
+from navverse.quat_compat import lab_quat_from_wxyz
+
 from copy import deepcopy
 import hashlib
 import json
@@ -2592,7 +2596,7 @@ class TaskGenerator:
         quat_wxyz = root_state[3:7]
         if not np.isfinite(root_state[:7]).all():
             return False, "non_finite_robot_pose"
-        up = R.from_quat([quat_wxyz[1], quat_wxyz[2], quat_wxyz[3], quat_wxyz[0]]).apply([0.0, 0.0, 1.0])
+        up = R.from_quat(lab_quat_to_xyzw(quat_wxyz)).apply([0.0, 0.0, 1.0])
         max_tilt = float(self._visibility_check("max_tilt_deg", 45.0))
         tilt = np.degrees(np.arccos(np.clip(up[2], -1.0, 1.0)))
         if tilt > max_tilt:
@@ -2642,13 +2646,13 @@ class TaskGenerator:
     def _robot_tilt_deg(self):
         robot = self.manager_env.scene["robot"]
         quat_wxyz = robot.data.root_quat_w[0].detach().cpu().numpy().astype(float)
-        up = R.from_quat([quat_wxyz[1], quat_wxyz[2], quat_wxyz[3], quat_wxyz[0]]).apply([0.0, 0.0, 1.0])
+        up = R.from_quat(lab_quat_to_xyzw(quat_wxyz)).apply([0.0, 0.0, 1.0])
         return float(np.degrees(np.arccos(np.clip(up[2], -1.0, 1.0))))
 
     def _robot_yaw_rad(self):
         robot = self.manager_env.scene["robot"]
         quat_wxyz = robot.data.root_quat_w[0].detach().cpu().numpy().astype(float)
-        return float(R.from_quat([quat_wxyz[1], quat_wxyz[2], quat_wxyz[3], quat_wxyz[0]]).as_euler("ZYX")[0])
+        return float(R.from_quat(lab_quat_to_xyzw(quat_wxyz)).as_euler("ZYX")[0])
 
     def _zero_action_settle_step(self, zero_cmd):
         env_action = self.env._command_to_env_action(zero_cmd)
@@ -4595,7 +4599,7 @@ class TaskGenerator:
             prim_path=f"/World/bev_camera_{self.bev_camera_count}",
             perspective=False,
             pos=camera_pos,
-            quat_opengl=[1, 0, 0, 0],
+            quat_opengl=lab_quat_from_wxyz((1, 0, 0, 0)),
             horizontal_aperture=(world_size[0]+padding*2)*10,
             clipping_range_min=0.1,
             clipping_range_max=max(200.0, float(camera_pos[2] - world_bb[2] + camera_height_margin)),

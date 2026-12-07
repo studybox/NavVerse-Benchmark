@@ -1,3 +1,5 @@
+from navverse.quat_compat import lab_quat_to_wxyz
+
 import os
 
 import numpy as np
@@ -117,7 +119,7 @@ def robot_stuck(
     """Terminate when a command fails to produce either XY or yaw motion."""
     robot = env.scene[asset_cfg.name]
     curr_xy = robot.data.root_pos_w[:, :2].clone()
-    curr_yaw = _yaw_from_quat_wxyz(robot.data.root_quat_w).unsqueeze(-1)
+    curr_yaw = _yaw_from_quat_wxyz(lab_quat_to_wxyz(robot.data.root_quat_w)).unsqueeze(-1)
     curr_pose = torch.cat([curr_xy, curr_yaw], dim=-1)
 
     prev_pos = env.termination_states[f"{label}_prev_pos"]

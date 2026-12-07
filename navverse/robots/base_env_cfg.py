@@ -1,3 +1,5 @@
+from navverse.quat_compat import lab_quat_to_xyzw
+
 import torch
 
 import isaaclab.sim as sim_utils
@@ -61,7 +63,7 @@ def robot_pose(
         pose_state = robot.data.root_state_w[:, :7]
     pos = pose_state[:, 0:3]
     quat = pose_state[:, 3:7]
-    quat = torch.concat([quat[:, 1:], quat[:, :1]], dim=1)
+    quat = lab_quat_to_xyzw(quat)
     return torch.concat([pos, quat], dim=1)
 
 
@@ -72,7 +74,7 @@ def camera_tf(
     sensor = env.scene.sensors[sensor_cfg.name]
     pos = sensor.cfg.offset.pos
     quat = sensor.cfg.offset.rot
-    quat = [*quat[1:], *quat[:1]]
+    quat = lab_quat_to_xyzw(quat)
     num_envs = sensor.data.pos_w.shape[0]
     return torch.tensor([[*pos, *quat]] * num_envs, device=sensor.device)
 
@@ -84,7 +86,7 @@ def camera_pose(
     sensor = env.scene.sensors[sensor_cfg.name]
     pos = sensor.data.pos_w.detach().cpu()
     quat = sensor.data.quat_w_world.detach().cpu()
-    quat = torch.concat([quat[:, 1:], quat[:, :1]], dim=1)
+    quat = lab_quat_to_xyzw(quat)
     return torch.concat([pos, quat], dim=1)
 
 
