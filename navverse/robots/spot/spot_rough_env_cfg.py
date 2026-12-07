@@ -7,6 +7,8 @@ from typing import Optional
 import numpy as np
 
 import isaaclab.sim as sim_utils
+from navverse.quat_compat import lab_quat_from_wxyz
+
 from isaaclab.envs import ViewerCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -15,7 +17,7 @@ from isaaclab.managers import RewardTermCfg, SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.sensors import CameraCfg, TiledCameraCfg
 from isaaclab.utils import configclass
-from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
+from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 
 import isaaclab_tasks.manager_based.locomotion.velocity.config.spot.mdp as spot_mdp
 import isaaclab_tasks.manager_based.locomotion.velocity.mdp as mdp
@@ -54,22 +56,22 @@ class PolicyCfg(ObsGroup):
 
     # `` observation terms (order preserved)
     base_lin_vel = ObsTerm(
-        func=mdp.base_lin_vel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.1, n_max=0.1)
+        func=mdp.base_lin_vel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.1, n_max=0.1, operation="add")
     )
     base_ang_vel = ObsTerm(
-        func=mdp.base_ang_vel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.1, n_max=0.1)
+        func=mdp.base_ang_vel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.1, n_max=0.1, operation="add")
     )
     projected_gravity = ObsTerm(
         func=mdp.projected_gravity,
         params={"asset_cfg": SceneEntityCfg("robot")},
-        noise=Unoise(n_min=-0.05, n_max=0.05),
+        noise=Unoise(n_min=-0.05, n_max=0.05, operation="add"),
     )
     velocity_commands = ObsTerm(func=mdp.generated_commands, params={"command_name": "base_velocity"})
     joint_pos = ObsTerm(
-        func=mdp.joint_pos_rel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.05, n_max=0.05)
+        func=mdp.joint_pos_rel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.05, n_max=0.05, operation="add")
     )
     joint_vel = ObsTerm(
-        func=mdp.joint_vel_rel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.5, n_max=0.5)
+        func=mdp.joint_vel_rel, params={"asset_cfg": SceneEntityCfg("robot")}, noise=Unoise(n_min=-0.5, n_max=0.5, operation="add")
     )
     actions = ObsTerm(func=mdp.last_action)
 
@@ -324,7 +326,7 @@ class SpotRoughEnvCfg_PLAY(SpotRoughEnvCfg):
             ),
             offset=CameraCfg.OffsetCfg(
                 pos=(0.5, 0.0, 0),
-                rot=(1, 0, 0, 0),
+                rot=lab_quat_from_wxyz((1, 0, 0, 0)),
                 convention="world",
             ),
         )
@@ -342,7 +344,7 @@ class SpotRoughEnvCfg_PLAY(SpotRoughEnvCfg):
             ),
             offset=CameraCfg.OffsetCfg(
                 pos=(-1.5, 0.0, 0.5),
-                rot=(0.5609855, 0.4304593, -0.4304593, -0.5609855),
+                rot=lab_quat_from_wxyz((0.5609855, 0.4304593, -0.4304593, -0.5609855)),
                 convention="opengl",
             ),
         )

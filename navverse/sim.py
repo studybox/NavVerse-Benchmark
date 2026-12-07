@@ -321,12 +321,24 @@ class VLNSim:
         manager_env = ManagerBasedRLEnv(cfg=env_cfg)
         self._sync_on_demand_render_products(manager_env)
         if cfg["task"] is not None:
-            task_name = cfg["task"]
-            agent_cfg = rsl_rl_cli_args.parse_rsl_rl_cfg(task_name, args)
             env = RslRlVecEnvWrapper(manager_env)
-            ppo_runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=args.device)
-            ppo_runner.load(str(cfg["checkpoint"]))
-            policy = ppo_runner.get_inference_policy(device=args.device)
+
+            if args.robot_name == "spot":
+                # Standalone inference using original pretrained weights.
+                from navverse.robots.spot.inference_policy import SpotInferencePolicy
+
+                spot_policy = SpotInferencePolicy(
+                    checkpoint_path=str(cfg["checkpoint"]),
+                    device=args.device,
+                )
+                policy = spot_policy.act_inference
+
+            else:
+                task_name = cfg["task"]
+                agent_cfg = rsl_rl_cli_args.parse_rsl_rl_cfg(task_name, args)
+                ppo_runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=args.device)
+                ppo_runner.load(str(cfg["checkpoint"]))
+                policy = ppo_runner.get_inference_policy(device=args.device)
         else:
             env = manager_env
             policy = None

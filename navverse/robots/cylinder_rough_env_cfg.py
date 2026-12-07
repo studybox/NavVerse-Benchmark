@@ -1,6 +1,8 @@
 from typing import Optional
 
 import isaaclab.sim as sim_utils
+from navverse.quat_compat import lab_quat_from_wxyz
+
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.envs import ViewerCfg
 from isaaclab.sensors import CameraCfg, TiledCameraCfg
@@ -91,7 +93,7 @@ class CylinderRobotEnvCfg_PLAY(CylinderRobotEnvCfg):
             ),
             offset=CameraCfg.OffsetCfg(
                 pos=(0.18, 0.0, 0.95),
-                rot=(1.0, 0.0, 0.0, 0.0),
+                rot=lab_quat_from_wxyz((1.0, 0.0, 0.0, 0.0)),
                 convention="world",
             ),
         )
@@ -109,7 +111,7 @@ class CylinderRobotEnvCfg_PLAY(CylinderRobotEnvCfg):
             ),
             offset=CameraCfg.OffsetCfg(
                 pos=(-1.5, 0.0, 0.8),
-                rot=(0.5609855, 0.4304593, -0.4304593, -0.5609855),
+                rot=lab_quat_from_wxyz((0.5609855, 0.4304593, -0.4304593, -0.5609855)),
                 convention="opengl",
             ),
         )

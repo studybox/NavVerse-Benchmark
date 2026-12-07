@@ -140,7 +140,13 @@ def set_robot_pose(env_cfg, episode, robot=None):
     if getattr(env_cfg, "use_episode_robot_spawn_height", True):
         spawn_height = episode.get("robot_spawn_height", spawn_height)
     pos[2] += float(spawn_height)
-    rot = list(episode["start_rotation"]) # wxyz
+    rot = list(episode["start_rotation"])  # Dataset convention: WXYZ
+
+    # Isaac Lab 3.x uses XYZW instead of WXYZ.
+    from importlib.metadata import version
+
+    if int(version("isaaclab").split(".")[0]) >= 3:
+        rot = [rot[1], rot[2], rot[3], rot[0]]
     env_cfg.scene.robot.init_state.pos = pos
     env_cfg.scene.robot.init_state.rot = rot
     if robot is not None:
@@ -2021,7 +2027,13 @@ class VLNEnvWrapper:
             self.manager_env._reset_idx(reset_env_ids)
 
             # if sensors are added to the scene, make sure we render to reflect changes in reset
-            if self.manager_env.sim.has_rtx_sensors():
+            # Isaac Lab 2.x / 3.x rendering API compatibility.
+            if hasattr(self.manager_env, "has_rtx_sensors"):
+                has_rtx_sensors = bool(self.manager_env.has_rtx_sensors)
+            else:
+                has_rtx_sensors = self.manager_env.sim.has_rtx_sensors()
+
+            if has_rtx_sensors:
                 num_rerenders_on_reset = 1
                 for _ in range(num_rerenders_on_reset):
                     self.manager_env.sim.render()

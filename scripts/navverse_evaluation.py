@@ -91,6 +91,31 @@ vln_sim = None
 try:
     if not pump_gui_events():
         raise SystemExit(0)
+    # Isaac Sim 6 compatibility: enable deprecated core utilities
+    from importlib.metadata import version
+
+    if version("isaacsim").split(".")[0] == "6":
+        import os
+        import omni.kit.app
+
+        manager = omni.kit.app.get_app().get_extension_manager()
+
+        ext_dir = os.path.join(
+            os.environ["CONDA_PREFIX"],
+            "lib/python3.12/site-packages/isaacsim/extsDeprecated"
+        )
+
+        manager.add_path(ext_dir)
+        manager.set_extension_enabled_immediate(
+            "isaacsim.core.utils", True
+        )
+
+        if not manager.is_extension_enabled("isaacsim.core.utils"):
+            raise RuntimeError("Failed to enable isaacsim.core.utils")
+
+        simulation_app.update()
+        print("[COMPAT] Isaac Sim 6 deprecated core utilities enabled")
+
     # Local imports
     from navverse.sim import VLNSim
 

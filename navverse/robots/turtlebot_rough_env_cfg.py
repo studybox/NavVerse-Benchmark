@@ -1,6 +1,8 @@
 from typing import Optional
 
 import isaaclab.sim as sim_utils
+from navverse.quat_compat import lab_quat_from_wxyz
+
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets import ArticulationCfg
 from isaaclab.envs import ViewerCfg
@@ -141,7 +143,7 @@ class TurtlebotRoughEnvCfg_PLAY(TurtlebotRoughEnvCfg):
             ),
             offset=CameraCfg.OffsetCfg(
                 pos=(0.08, 0.0, 0.22),
-                rot=(1.0, 0.0, 0.0, 0.0),
+                rot=lab_quat_from_wxyz((1.0, 0.0, 0.0, 0.0)),
                 convention="world",
             ),
         )
@@ -159,7 +161,7 @@ class TurtlebotRoughEnvCfg_PLAY(TurtlebotRoughEnvCfg):
             ),
             offset=CameraCfg.OffsetCfg(
                 pos=(-1.5, 0.0, 0.8),
-                rot=(0.5609855, 0.4304593, -0.4304593, -0.5609855),
+                rot=lab_quat_from_wxyz((0.5609855, 0.4304593, -0.4304593, -0.5609855)),
                 convention="opengl",
             ),
         )
