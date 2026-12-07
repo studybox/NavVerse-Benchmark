@@ -95,26 +95,63 @@ try:
     from importlib.metadata import version
 
     if version("isaacsim").split(".")[0] == "6":
-        import os
+        import sysconfig
+        from pathlib import Path
         import omni.kit.app
 
-        manager = omni.kit.app.get_app().get_extension_manager()
-
-        ext_dir = os.path.join(
-            os.environ["CONDA_PREFIX"],
-            "lib/python3.12/site-packages/isaacsim/extsDeprecated"
+        manager = (
+            omni.kit.app.get_app()
+            .get_extension_manager()
         )
 
-        manager.add_path(ext_dir)
+        ext_dir = (
+            Path(sysconfig.get_paths()["purelib"])
+            / "isaacsim"
+            / "extsDeprecated"
+        )
+
+        if not (ext_dir / "isaacsim.core.utils").is_dir():
+            raise RuntimeError(
+                f"Deprecated extension not found: {ext_dir}"
+            )
+
+        print(f"[COMPAT] Extension directory: {ext_dir}")
+
+        manager.add_path(str(ext_dir))
+
+        for _ in range(10):
+            simulation_app.update()
+
         manager.set_extension_enabled_immediate(
             "isaacsim.core.utils", True
         )
 
-        if not manager.is_extension_enabled("isaacsim.core.utils"):
-            raise RuntimeError("Failed to enable isaacsim.core.utils")
+        for _ in range(10):
+            simulation_app.update()
 
-        simulation_app.update()
-        print("[COMPAT] Isaac Sim 6 deprecated core utilities enabled")
+        if not manager.is_extension_enabled(
+            "isaacsim.core.utils"
+        ):
+            raise RuntimeError(
+                "Failed to enable isaacsim.core.utils"
+            )
+
+        from isaacsim.core.utils import prims
+
+        for name in (
+            "set_prim_visibility",
+            "get_prim_at_path",
+            "delete_prim",
+        ):
+            if not callable(getattr(prims, name, None)):
+                raise RuntimeError(
+                    f"Missing core utility: {name}"
+                )
+
+        print(
+            "[COMPAT] Isaac Sim 6 deprecated "
+            "core utilities enabled"
+        )
 
     # Local imports
     from navverse.sim import VLNSim

@@ -387,6 +387,14 @@ class SimWorker:
             )
         if self.eval_args.disable_sim_camera:
             cmd.extend(["--disable_camera", "true"])
+
+        # Isaac Lab 3 compatibility: the legacy on-demand
+        # rendering implementation uses removed camera APIs.
+        from importlib.metadata import version
+        isaaclab_major = int(version("isaaclab").split(".")[0])
+        if isaaclab_major >= 3:
+            cmd.extend(["--on_demand_render", "false"])
+
         cmd.extend(["--instruction_type", self.args.instruction_type])
         if self.eval_args.headless:
             cmd.append("--headless")
