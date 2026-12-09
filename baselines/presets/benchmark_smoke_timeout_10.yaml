@@ -1,0 +1,5 @@
+extends: benchmark_smoke
+description: Spot action timeout ablation - 1.0 seconds.
+arguments:
+  dummy_action_max_sim_time_s: 1.0
+  action_wait_timeout_sim_s: 1.0

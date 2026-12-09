@@ -964,6 +964,33 @@ class VLNEnvWrapper:
         except Exception as exc:
             print(f"[ENV] UI event pump failed during reset: {exc}")
 
+    def _debug_stop_stage(self, stage):
+        if os.environ.get("NAVVERSE_DEBUG_STOP_STAGE", "") != stage:
+            return
+
+        import omni.kit.app
+        import omni.timeline
+
+        timeline = omni.timeline.get_timeline_interface()
+        timeline.pause()
+
+        app = omni.kit.app.get_app()
+
+        print("\n" + "=" * 70, flush=True)
+        print(f"[DEBUG STOP] Reached stage {stage}", flush=True)
+        print("[DEBUG STOP] Initialization suspended.", flush=True)
+        print("[DEBUG STOP] Physics timeline paused.", flush=True)
+        print("[DEBUG STOP] Inspect the GUI. Press Ctrl+C to exit.", flush=True)
+        print("=" * 70 + "\n", flush=True)
+
+        while app.is_running():
+            if timeline.is_playing():
+                timeline.pause()
+            app.update()
+            time.sleep(0.03)
+
+        raise SystemExit(0)
+
     def reset(self, episode=None, warmup_steps=0) -> tuple[torch.Tensor, dict]:
         """Reset the environment."""
         zero_cmd = torch.tensor([0., 0., 0.], device=self.args.device)
@@ -996,19 +1023,69 @@ class VLNEnvWrapper:
         if scene_changed or settings_changed:
             self._static_prim_bounding_box_cache.clear()
             self._remove_navmesh_boundary_collision()
-            # remove previous scene
-            while len(self.scene.terrain.terrain_prim_paths) > 0:
-                self.scene.stage.RemovePrim(self.scene.terrain.terrain_prim_paths[0])
-                while self.scene.stage.GetPrimAtPath(self.scene.terrain.terrain_prim_paths[0]).IsValid():
-                    env_action = self._command_to_env_action(zero_cmd)
-                    _, _, _, infos = self._step_low_level_env(env_action)
-                self.scene.terrain.terrain_prim_paths.pop(0)
-            print("[ENV] Waiting for previous scene to be removed...")
-            self._pump_ui_events_if_available()
-            # load new scene
-            load_scene(self.manager_env.cfg, self.args, self.episode)
-            self._pump_ui_events_if_available()
-            self.manager_env.scene._terrain = TerrainImporter(self.manager_env.cfg.scene.terrain)
+            skip_reimport = (
+                os.environ.get("NAVVERSE_SKIP_TERRAIN_REIMPORT", "0") == "1"
+                and self.first_init
+            )
+
+            if skip_reimport:
+                terrain = self.scene.stage.GetPrimAtPath(
+                    "/World/ground/terrain"
+                )
+
+                assert terrain.IsValid(), "Initial terrain does not exist"
+
+                print(
+                    "[Q4 ABLATION] Preserving initially imported terrain",
+                    flush=True,
+                )
+
+                print(
+                    f"[Q4 ABLATION] Terrain references: "
+                    f"{terrain.GetMetadata('references')}",
+                    flush=True,
+                )
+
+                print(
+                    f"[Q4 ABLATION] Requested episode path: "
+                    f"{self.episode['path']}",
+                    flush=True,
+                )
+
+            else:
+                # remove previous scene
+                while len(self.scene.terrain.terrain_prim_paths) > 0:
+                    self.scene.stage.RemovePrim(self.scene.terrain.terrain_prim_paths[0])
+                    while self.scene.stage.GetPrimAtPath(self.scene.terrain.terrain_prim_paths[0]).IsValid():
+                        env_action = self._command_to_env_action(zero_cmd)
+                        _, _, _, infos = self._step_low_level_env(env_action)
+                    self.scene.terrain.terrain_prim_paths.pop(0)
+                print("[ENV] Waiting for previous scene to be removed...")
+                self._pump_ui_events_if_available()
+                # load new scene
+                load_scene(self.manager_env.cfg, self.args, self.episode)
+                self._pump_ui_events_if_available()
+                self.manager_env.scene._terrain = TerrainImporter(self.manager_env.cfg.scene.terrain)
+            self._debug_stop_stage("R10")
+
+            if os.environ.get("NAVVERSE_EARLY_SCENE_SCALE", "0") == "1":
+                early_terrain_prim = self.scene.stage.GetPrimAtPath(
+                    "/World/ground/terrain"
+                )
+                assert early_terrain_prim.IsValid()
+
+                scale_attr = early_terrain_prim.GetAttribute("xformOp:scale")
+                assert scale_attr.IsValid()
+
+                scale_attr.Set(
+                    Gf.Vec3f(scene_scale, scene_scale, scene_scale)
+                )
+
+                print(
+                    f"[EARLY SCALE] Applied scale={scale_attr.Get()} before UI update",
+                    flush=True,
+                )
+
             self._pump_ui_events_if_available()
             if self.episode["path"] == "generator":
                 self.scene.terrain.terrain_prim_paths.append("/World/ground/terrain")
@@ -1027,9 +1104,20 @@ class VLNEnvWrapper:
                 self.scene_render_warmup_required = True
             # apply scale and translation
             terrain_prim = self.scene.stage.GetPrimAtPath('/World/ground/terrain')
+            self._debug_stop_stage("R9")
             if collider:
-                self._configure_terrain_collision(terrain_prim, self.episode.get("scene_type"))
-            terrain_prim.GetAttribute('xformOp:scale').Set(Gf.Vec3f(scene_scale, scene_scale, scene_scale))
+                if os.environ.get("NAVVERSE_SKIP_TERRAIN_COLLISION", "0") == "1":
+                    print("[Q ABLATION] Skipping terrain collision configuration", flush=True)
+                else:
+                    self._configure_terrain_collision(terrain_prim, self.episode.get("scene_type"))
+            self._debug_stop_stage("R8")
+            if os.environ.get("NAVVERSE_EARLY_SCENE_SCALE", "0") != "1":
+                terrain_prim.GetAttribute('xformOp:scale').Set(Gf.Vec3f(scene_scale, scene_scale, scene_scale))
+
+            print(
+                f"[FINAL SCALE] {terrain_prim.GetAttribute('xformOp:scale').Get()}",
+                flush=True,
+            )
             if align_ground:
                 min_x, min_y, min_z, max_x, max_y, max_z = self.get_prim_bounding_box(terrain_prim.GetPrimPath())
                 print(f"Bounding box: min_x: {min_x}, min_y: {min_y}, min_z: {min_z}, max_x: {max_x}, max_y: {max_y}, max_z: {max_z}")
@@ -1038,6 +1126,7 @@ class VLNEnvWrapper:
         self.scene_setting = scene_settings
         self.usd_path = self.episode["path"]
 
+        self._debug_stop_stage("R7")
         # reset robot position
         robot = self.scene["robot"]
         robot_episode = self.terrain_eval.configure_episode(
@@ -1045,8 +1134,12 @@ class VLNEnvWrapper:
         )
         set_robot_pose(self.manager_env.cfg, robot_episode, robot)
         self.navmesh_interface = self._load_navmesh_for_current_scene()
+        self._debug_stop_stage("R6")
         if collider:
-            self._configure_navmesh_boundary_collision(self.episode.get("scene_type"))
+            if os.environ.get("NAVVERSE_SKIP_BOUNDARY_COLLISION", "0") == "1":
+                print("[Q ABLATION] Skipping navmesh boundary collision configuration", flush=True)
+            else:
+                self._configure_navmesh_boundary_collision(self.episode.get("scene_type"))
 
         # reset termination states
         self.reset_termination_states([*range(self.num_envs)])
@@ -1055,6 +1148,7 @@ class VLNEnvWrapper:
         # reset low-level environment
         print("[INFO] Updating environment, this may take a while...")
         self._pump_ui_events_if_available()
+        self._debug_stop_stage("R5")
         obs, infos = self.env.reset()
         self._pump_ui_events_if_available()
         self._reset_low_level_policy_state()
@@ -1064,19 +1158,29 @@ class VLNEnvWrapper:
         for i in range(self.num_envs):
             self.set_stop_called(i, False)
 
+        self._debug_stop_stage("R4")
         for i in range(warmup_steps+1):
             if i==0:
                 print("Resetting environment...")
             elif i%10==0:
                 print(f"Warmup {i} / {warmup_steps}...")
             env_action = self._command_to_env_action(zero_cmd)
+            if i == 0:
+                self._debug_stop_stage("R3B")
+                if os.environ.get("NAVVERSE_DEBUG_STOP_STAGE", "").startswith("P"):
+                    os.environ["NAVVERSE_P_DEBUG_ARMED"] = "1"
+                    print("[DEBUG] P checkpoints armed", flush=True)
             obs, _, _, infos = self._step_low_level_env(env_action)
+            if i == 0:
+                self._debug_stop_stage("R3A")
             self.obs = obs
             self.low_level_action = env_action
             if i==0:
                 print(f"[INFO] Scene loading completed in {time.perf_counter() - scene_load_start_time:.2f}s for {self.episode['path']}")
                 self._pump_ui_events_if_available()
+                self._debug_stop_stage("R3")
 
+        self._debug_stop_stage("R2")
         self.reset_tidybot_base_pose()
         self.env_step = 0
         self.same_pos_count = 0
@@ -1090,6 +1194,7 @@ class VLNEnvWrapper:
 
         self.first_init = False
         high_level_obs = self._get_high_level_obs(self.obs)
+        self._debug_stop_stage("R1")
         return high_level_obs, infos
     
     def reset_termination_states(self, reset_env_ids):
@@ -1914,7 +2019,23 @@ class VLNEnvWrapper:
         profile_start = time.perf_counter()
         carb.profiler.begin(1, "NavVerse.wrapper/command_to_action")
         try:
+            from navverse.velocity_diagnostic import (
+                enabled, VelocityDiagnostic
+            )
+
+            if enabled():
+                if not hasattr(self, "_velocity_diagnostic"):
+                    self._velocity_diagnostic = VelocityDiagnostic(self)
+
+                action = self._velocity_diagnostic.command(action)
+                self._velocity_diagnostic.before(action)
+
             env_action = self._command_to_env_action(action)
+
+            if enabled():
+                self._velocity_diagnostic.policy(
+                    self.obs, env_action
+                )
         finally:
             carb.profiler.end(1)
         self._profile_record("wrapper/command_to_action", time.perf_counter() - profile_start)
@@ -1923,6 +2044,9 @@ class VLNEnvWrapper:
         carb.profiler.begin(1, "NavVerse.wrapper/low_level_env_step")
         try:
             obs, reward, done, info = self._step_low_level_env(env_action)
+
+            if enabled():
+                self._velocity_diagnostic.after(done)
         finally:
             carb.profiler.end(1)
         self._profile_record("wrapper/low_level_env_step", time.perf_counter() - profile_start)

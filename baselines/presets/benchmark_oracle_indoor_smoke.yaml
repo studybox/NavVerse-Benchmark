@@ -1,0 +1,6 @@
+extends: benchmark_oracle
+description: Single indoor real-scene Oracle validation.
+arguments:
+  episode_labels: grCommercial_scene15_0
+  agent_vram_gb: 1
+  sim_vram_gb: 24

@@ -314,13 +314,82 @@ class VLNSim:
         if args.robot_name not in robot_cfg:
             raise ValueError(f"Unsupported robot_name: {args.robot_name}")
         cfg = robot_cfg[args.robot_name]
+
+        # Optional seed for controlled simulation experiments.
+        import os
+        import random
+
+        seed_value = os.environ.get("NAVVERSE_SIM_SEED")
+        sim_seed = None
+
+        if seed_value is not None:
+            sim_seed = int(seed_value)
+            random.seed(sim_seed)
+            np.random.seed(sim_seed)
+            torch.manual_seed(sim_seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(sim_seed)
+
         env_cfg = cfg["env_cfg_cls"]()
         init_env_cfg(env_cfg, args, self.next_episode)
         self._configure_evaluation_controls(env_cfg, args)
         env_cfg.scene.num_envs = args.num_envs
         env_cfg.sim.device = args.device
         env_cfg.curriculum = None
+
+        if sim_seed is not None:
+            env_cfg.seed = sim_seed
+            print(f"[EXPERIMENT] Simulation seed: {sim_seed}", flush=True)
+
+        # Optional Fabric diagnostic.
+        if os.environ.get("NAVVERSE_DISABLE_FABRIC", "0") == "1":
+            env_cfg.sim.use_fabric = False
+
+        print(
+            f"[FABRIC CONFIG] use_fabric={env_cfg.sim.use_fabric}",
+            flush=True,
+        )
+
         manager_env = ManagerBasedRLEnv(cfg=env_cfg)
+
+        print(
+            "[FABRIC RUNTIME]",
+            manager_env.sim.get_setting("/isaaclab/fabric_enabled"),
+            flush=True,
+        )
+
+        # USD synchronization diagnostic
+        import carb.settings
+
+        sync_settings = carb.settings.get_settings()
+
+        sync_keys = [
+            "/isaaclab/fabric_enabled",
+            "/physics/fabricUpdateTransformations",
+            "/physics/updateToUsd",
+            "/physics/updateVelocitiesToUsd",
+            "/app/useFabricSceneDelegate",
+            "/persistent/UJITSO/geometry",
+            "/UJITSO/geometry",
+            "/rtx-transient/hydra/geometrystreaming/active",
+            "/rtx/hydra/readTransformsFromFabricInRenderDelegate",
+        ]
+
+        for key in sync_keys:
+            print(
+                f"[SYNC BEFORE] {key} = {sync_settings.get(key)}",
+                flush=True,
+            )
+
+        if os.environ.get("NAVVERSE_ENABLE_USD_SYNC", "0") == "1":
+            sync_settings.set_bool("/physics/updateToUsd", True)
+
+        for key in sync_keys:
+            print(
+                f"[SYNC AFTER] {key} = {sync_settings.get(key)}",
+                flush=True,
+            )
+
         self._sync_on_demand_render_products(manager_env)
         if cfg["task"] is not None:
             env = RslRlVecEnvWrapper(manager_env)
@@ -909,12 +978,53 @@ class VLNSim:
                 self.waypoint_follower.max_vel = np.asarray([2.5, 0.0, 4.0], dtype=float)
 
     def configure_controlled_waypoint_follower(self):
-        profile = getattr(self.args, "controlled_waypoint_follower_profile", "")
-        if not profile:
-            return
-        if not self.configure_waypoint_follower_profile(profile, reset_to_default=False):
-            raise ValueError(f"Unknown controlled waypoint follower profile: {profile}")
-        print(f"[SIM] Applied controlled waypoint follower profile: {profile}")
+        import os
+        profile = os.environ.get(
+            "NAVVERSE_WAYPOINT_PROFILE",
+            getattr(self.args, "controlled_waypoint_follower_profile", ""),
+        )
+        if profile:
+            if not self.configure_waypoint_follower_profile(
+                profile, reset_to_default=False
+            ):
+                raise ValueError(
+                    f"Unknown controlled waypoint follower profile: {profile}; "
+                    f"config={self._runtime_config_path()}"
+                )
+            print(f"[SIM] Applied controlled waypoint follower profile: {profile}")
+
+        if os.environ.get("NAVVERSE_VERIFY_WAYPOINT_PROFILE", "0") == "1":
+            follower = self.waypoint_follower
+
+            expected_yaw = {
+                "": 4.0,
+                "benchmark_yaw3": 3.0,
+                "benchmark_yaw2": 2.0,
+            }[profile]
+
+            np.testing.assert_allclose(
+                follower.max_vel, [2.5, 0.8, expected_yaw]
+            )
+            np.testing.assert_allclose(
+                follower.min_vel, [0.7, 0.1, 1.2]
+            )
+            np.testing.assert_allclose(
+                follower.kp, [5.0, 1.5, 10.0]
+            )
+
+            if not getattr(self, "_waypoint_profile_verified", False):
+                print("[EXPERIMENT] Waypoint profile verified")
+                print(f"[EXPERIMENT] Profile: {profile or 'benchmark'}")
+                print(f"[EXPERIMENT] Config: {self._runtime_config_path()}")
+                print(f"[EXPERIMENT] max_vel: {follower.max_vel}")
+                print(f"[EXPERIMENT] min_vel: {follower.min_vel}")
+                print(f"[EXPERIMENT] kp: {follower.kp}")
+                print(f"[EXPERIMENT] arrive_dist: {follower.arrive_dist}")
+                print(f"[EXPERIMENT] arrive_yaw_deg: {np.rad2deg(follower.arrive_yaw)}")
+                print(f"[EXPERIMENT] term_dist: {follower.term_dist}")
+                print(f"[EXPERIMENT] term_yaw_deg: {np.rad2deg(follower.term_yaw)}")
+                print(f"[EXPERIMENT] prefer_forward: {follower.prefer_forward}")
+                self._waypoint_profile_verified = True
 
     def set_discrete_waypoint_action(self, action):
         action = str(action).upper()
@@ -2406,7 +2516,114 @@ class VLNSim:
             profile_start = time.perf_counter()
             carb.profiler.begin(1, "NavVerse.step/env_step")
             try:
-                obs, reward, done, info = self.env.step(self._step_command())
+                from navverse.waypoint_diagnostic import (
+                    enabled as waypoint_trace_enabled,
+                    WaypointDiagnostic,
+                )
+
+                step_command = self._step_command()
+
+                trace = None
+
+                if waypoint_trace_enabled():
+                    if not hasattr(self, "_waypoint_trace"):
+                        self._waypoint_trace = WaypointDiagnostic(self)
+
+                    trace = self._waypoint_trace
+                    trace.before(step_command)
+
+                obs, reward, done, info = self.env.step(step_command)
+
+                # Physics-to-USD transformation diagnostic
+                import os
+
+                if os.environ.get("NAVVERSE_TRANSFORM_DEBUG", "0") == "1":
+                    self._transform_debug_count = getattr(
+                        self, "_transform_debug_count", 0
+                    ) + 1
+
+                    if self._transform_debug_count % 20 == 0:
+                        try:
+                            from pxr import Usd, UsdGeom
+                            from omni.physx import get_physx_interface
+
+                            robot = self.manager_env.scene["robot"]
+                            stage = self.manager_env.scene.stage
+
+                            physics_pos = (
+                                robot.data.root_pos_w[0]
+                                .detach().cpu().numpy().tolist()
+                            )
+
+                            prim_paths = [
+                                "/World/envs/env_0/Robot",
+                                "/World/envs/env_0/Robot/body",
+                                "/World/envs/env_0/Robot/body/Camera",
+                                "/World/envs/env_0/Robot/body/ThirdPersonCamera",
+                            ]
+
+                            def read_usd_positions():
+                                cache = UsdGeom.XformCache(
+                                    Usd.TimeCode.Default()
+                                )
+                                result = {}
+
+                                for prim_path in prim_paths:
+                                    prim = stage.GetPrimAtPath(prim_path)
+
+                                    if not prim.IsValid():
+                                        result[prim_path] = "INVALID"
+                                        continue
+
+                                    transform = (
+                                        cache.GetLocalToWorldTransform(prim)
+                                    )
+
+                                    result[prim_path] = list(
+                                        transform.ExtractTranslation()
+                                    )
+
+                                return result
+
+                            before = read_usd_positions()
+
+                            if os.environ.get(
+                                "NAVVERSE_FORCE_USD_WRITEBACK", "0"
+                            ) == "1":
+                                get_physx_interface().update_transformations(
+                                    False,
+                                    True,
+                                    False,
+                                )
+
+                            after = read_usd_positions()
+
+                            print(
+                                f"[TRANSFORM] step={self._transform_debug_count}",
+                                flush=True,
+                            )
+                            print(
+                                f"[TRANSFORM] physics={physics_pos}",
+                                flush=True,
+                            )
+
+                            for prim_path in prim_paths:
+                                print(
+                                    f"[TRANSFORM] {prim_path} "
+                                    f"before={before[prim_path]} "
+                                    f"after={after[prim_path]}",
+                                    flush=True,
+                                )
+
+                        except Exception as exc:
+                            print(
+                                f"[TRANSFORM ERROR] {type(exc).__name__}: {exc}",
+                                flush=True,
+                            )
+
+
+                if trace is not None:
+                    trace.after(done)
             finally:
                 carb.profiler.end(1)
             self._profile_record("step/env_step", time.perf_counter() - profile_start)
@@ -2432,11 +2649,13 @@ class VLNSim:
                     return
 
                 self._run_pre_step_callbacks()
-                if self._wait_for_first_action_if_needed():
+                from navverse.velocity_diagnostic import enabled
+                if not enabled() and self._wait_for_first_action_if_needed():
                     self._finish_step(profile_total_start)
                     return
 
-                self._update_step_command()
+                if not enabled():
+                    self._update_step_command()
                 self._advance_env_step()
                 self._finish_step(profile_total_start)
         finally:

@@ -710,7 +710,13 @@ class EvaluationWorker(mp.Process):
 
     def get_obs(self):
         args = self.args
-        if self.wait_for_action:
+        # Optional synchronized observation-based action evaluation.
+        import os
+        sync_action_obs = (
+            os.environ.get("NAVVERSE_SYNC_ACTION_OBS", "0") == "1"
+        )
+
+        if self.wait_for_action and not sync_action_obs:
             state_payload = self._request_payload("GET_SIM_STATE")
             if self._poll_action_state(state_payload):
                 return None
@@ -773,6 +779,14 @@ class EvaluationWorker(mp.Process):
             if position is None or rotation is None:
                 self.log("pose is missing in obs", level="error")
                 return None
+
+            # Use timing from the same sensor payload as the pose.
+            if sync_action_obs:
+                self.obs.update({
+                    "sim_time": sim_time,
+                    "sim_step": sim_step,
+                    "step_dt": step_dt,
+                })
 
             # check action status
             self.camera = Camera(args, no_init_pose=True)

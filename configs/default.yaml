@@ -216,6 +216,10 @@ waypoint_follower:
       prefer_forward: true
       lateral_deadband: 0.0
       lateral_turn_damping_yaw_deg: 0.0
+    benchmark_yaw3:
+      max_vel: [2.5, 0.8, 3.0]
+    benchmark_yaw2:
+      max_vel: [2.5, 0.8, 2.0]
     benchmark:
       max_vel:
       - 2.5

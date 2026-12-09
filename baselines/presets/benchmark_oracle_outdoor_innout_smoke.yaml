@@ -1,0 +1,4 @@
+extends: benchmark_oracle
+episode_labels: innout_austin_14
+agent_vram_gb: 1
+sim_vram_gb: 24

@@ -724,15 +724,62 @@ def wandb_completed_episode_count(wandb, run):
         return 0
 
 
+def _result_json_default(obj):
+    import numpy as np
+
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+
+    if isinstance(obj, np.generic):
+        return obj.item()
+
+    raise TypeError(
+        f"Object of type {type(obj).__name__} "
+        "is not JSON serializable"
+    )
+
+
 def append_results_to_disk(result_path, new_results):
-    os.makedirs(os.path.dirname(result_path), exist_ok=True)
+    import tempfile
+
+    result_dir = os.path.dirname(result_path) or "."
+    os.makedirs(result_dir, exist_ok=True)
+
     all_results = []
+
     if os.path.exists(result_path):
         with open(result_path, "r") as f:
             all_results = json.load(f)
+
     all_results.extend(new_results)
-    with open(result_path, "w+") as f:
-        json.dump(all_results, f, indent=4)
+
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            dir=result_dir,
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            temp_path = f.name
+
+            json.dump(
+                all_results,
+                f,
+                indent=4,
+                default=_result_json_default,
+            )
+
+            f.flush()
+            os.fsync(f.fileno())
+
+        os.replace(temp_path, result_path)
+
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.remove(temp_path)
+
     print(f"Saved result to {result_path}")
 
 
